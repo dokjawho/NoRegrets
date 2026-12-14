@@ -1,0 +1,8 @@
+build/
+data/
+.DS_Store
+.vscode/
+.idea/
+/rps
+/kuhn_cfr
+/kuhn_n
