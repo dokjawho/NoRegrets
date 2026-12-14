@@ -1,0 +1,38 @@
+import sys
+import csv
+import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+files=sys.argv[1:]
+if len(files)==0:
+    files=["results/csv/kuhn_cfr.csv","results/csv/kuhn_n.csv"]
+
+plt.figure(figsize=(7,5))
+for f in files:
+    xs=[]
+    ys=[]
+    for row in csv.DictReader(open(f)):
+        x=int(row["iter"])
+        y=float(row["exploitability"])
+        if y>0:
+            xs.append(x)
+            ys.append(y)
+    xs=np.array(xs)
+    ys=np.array(ys)
+    big=xs>=1000
+    slope=np.polyfit(np.log10(xs[big]),np.log10(ys[big]),1)[0]
+    name=f.split("/")[-1].replace(".csv","")
+    print(name,"final exploitability",ys[-1],"slope after 1000 iters",round(slope,3))
+    plt.loglog(xs,ys,label=name+" (slope "+str(round(slope,2))+")")
+
+x=np.array([1000,100000])
+plt.loglog(x,0.2*x**-0.5,"k--",alpha=0.5,label="1/sqrt(T) reference")
+plt.xlabel("iterations")
+plt.ylabel("exploitability (chips per hand)")
+plt.title("CFR convergence")
+plt.grid(True,which="both",alpha=0.3)
+plt.legend()
+plt.savefig("results/plots/convergence.png",dpi=150,bbox_inches="tight")
+print("saved results/plots/convergence.png")

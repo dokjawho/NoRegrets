@@ -6,6 +6,7 @@
 #include <iomanip>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 using namespace std;
 
 const int N=13;
@@ -207,6 +208,88 @@ void play(mt19937 &rng){
     }
 }
 
+bool uniform=false;
+
+vector<double> opp_strat(string k){
+    if(uniform) return {0.5,0.5};
+    return nodes[k].get_average_strategy();
+}
+
+map<string,vector<vector<int>>> w_cards;
+map<string,vector<string>> w_hist;
+map<string,vector<double>> w_prob;
+map<string,int> br_act;
+
+void collect(vector<int> &cards,string h,int br,double reach){
+    if(is_terminal(h)) return;
+    int player=h.size()%2;
+    if(player==br){
+        string k=get_key(cards,h);
+        w_cards[k].push_back(cards);
+        w_hist[k].push_back(h);
+        w_prob[k].push_back(reach);
+        for(int a=0;a<2;a++) collect(cards,h+ACTIONS[a],br,reach);
+    }
+    else{
+        vector<double> s=opp_strat(get_key(cards,h));
+        for(int a=0;a<2;a++) collect(cards,h+ACTIONS[a],br,reach*s[a]);
+    }
+}
+
+double br_val(vector<int> &cards,string h,int br){
+    if(is_terminal(h)){
+        double p=payoff(cards,h);
+        if((int)(h.size()%2)==br) return p;
+        return -p;
+    }
+    int player=h.size()%2;
+    if(player==br){
+        int a=br_act[get_key(cards,h)];
+        return br_val(cards,h+ACTIONS[a],br);
+    }
+    vector<double> s=opp_strat(get_key(cards,h));
+    double v=0;
+    for(int a=0;a<2;a++) v+=s[a]*br_val(cards,h+ACTIONS[a],br);
+    return v;
+}
+
+double best_response(int br){
+    w_cards.clear();
+    w_hist.clear();
+    w_prob.clear();
+    br_act.clear();
+    for(auto &d:deals) collect(d,"",br,1.0/deals.size());
+
+    vector<pair<int,string>> order;
+    for(auto &x:w_hist) order.push_back({-(int)x.second[0].size(),x.first});
+    sort(order.begin(),order.end());
+
+    for(auto &o:order){
+        string k=o.second;
+        double best=-1e18;
+        int best_a=0;
+        for(int a=0;a<2;a++){
+            double val=0;
+            for(int i=0;i<(int)w_hist[k].size();i++){
+                val+=w_prob[k][i]*br_val(w_cards[k][i],w_hist[k][i]+ACTIONS[a],br);
+            }
+            if(val>best){
+                best=val;
+                best_a=a;
+            }
+        }
+        br_act[k]=best_a;
+    }
+
+    double total=0;
+    for(auto &d:deals) total+=br_val(d,"",br);
+    return total/deals.size();
+}
+
+double exploitability(){
+    return (best_response(0)+best_response(1))/2;
+}
+
 int main(int argc,char **argv){
     int iters=100000;
     bool play_mode=false;
@@ -214,11 +297,23 @@ int main(int argc,char **argv){
     cout<<fixed<<setprecision(4);
     if(play_mode) cout<<"Training the bot ("<<iters<<" iterations)...\n";
 
+    ofstream csv;
+    if(!play_mode){
+        uniform=true;
+        cout<<"uniform random exploitability "<<exploitability()<<"\n\n";
+        uniform=false;
+        csv.open("results/csv/kuhn_n.csv");
+        csv<<"iter,exploitability\n";
+    }
+
     for(int it=1;it<=iters;it++){
         for(auto &d:deals) cfr(d,"",1,1);
         if(!play_mode){
+            if(it<=10||(it<=100&&it%10==0)||(it<=1000&&it%100==0)||it%1000==0){
+                csv<<it<<","<<scientific<<exploitability()<<fixed<<"\n";
+            }
             if(it==1||it==10||it==100||it==1000||it%10000==0){
-                cout<<"iter "<<setw(7)<<it<<"   P1 value "<<game_value()<<"\n";
+                cout<<"iter "<<setw(7)<<it<<"   P1 value "<<game_value()<<"   exploitability "<<scientific<<exploitability()<<fixed<<"\n";
             }
         }
     }
@@ -240,5 +335,6 @@ int main(int argc,char **argv){
         cout<<"          "<<nodes[k+"pb"].get_average_strategy()[1]<<"\n";
     }
     cout<<"\nP1 value "<<game_value()<<"\n";
+    cout<<"exploitability "<<scientific<<exploitability()<<fixed<<"\n";
     return 0;
 }
