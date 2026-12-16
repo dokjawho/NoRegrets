@@ -5,9 +5,16 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-files=sys.argv[1:]
+args=sys.argv[1:]
+out="results/plots/convergence.png"
+files=[]
+for a in args:
+    if a.endswith(".png"):
+        out=a
+    else:
+        files.append(a)
 if len(files)==0:
-    files=["results/csv/kuhn_cfr.csv","results/csv/kuhn_n.csv"]
+    files=["results/csv/kuhn_vanilla.csv","results/csv/kuhn_cfrplus.csv","results/csv/kuhn_linear.csv","results/csv/kuhn_dcfr.csv"]
 
 plt.figure(figsize=(7,5))
 for f in files:
@@ -34,5 +41,5 @@ plt.ylabel("exploitability (chips per hand)")
 plt.title("CFR convergence")
 plt.grid(True,which="both",alpha=0.3)
 plt.legend()
-plt.savefig("results/plots/convergence.png",dpi=150,bbox_inches="tight")
-print("saved results/plots/convergence.png")
+plt.savefig(out,dpi=150,bbox_inches="tight")
+print("saved",out)

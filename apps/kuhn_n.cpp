@@ -16,6 +16,7 @@ string ACTIONS="pb";
 struct Node{
     vector<double> regret_sum=vector<double>(2,0);
     vector<double> strategy_sum=vector<double>(2,0);
+    vector<double> delta=vector<double>(2,0);
 
     vector<double> get_strategy(double reach){
         vector<double> s(2,0);
@@ -44,6 +45,8 @@ struct Node{
 };
 
 map<string,Node> nodes;
+int mode=0;
+int T=1;
 
 bool is_terminal(string h){
     if(h=="pp"||h=="bp"||h=="bb"||h=="pbp"||h=="pbb") return true;
@@ -68,7 +71,7 @@ string get_key(vector<int> &cards,string h){
     return string(1,CARDS[cards[player]])+h;
 }
 
-double cfr(vector<int> &cards,string h,double p0,double p1){
+double cfr(vector<int> &cards,string h,double p0,double p1,int upd){
     if(is_terminal(h)) return payoff(cards,h);
 
     int player=h.size()%2;
@@ -83,21 +86,53 @@ double cfr(vector<int> &cards,string h,double p0,double p1){
         my=p1;
         opp=p0;
     }
-    vector<double> strat=node.get_strategy(my);
+    bool updating=(upd==-1||upd==player);
+    double w=1;
+    if(mode==1||mode==2) w=T;
+    vector<double> strat;
+    if(updating) strat=node.get_strategy(my*w);
+    else strat=node.get_strategy(0);
 
     vector<double> util(2,0);
     double node_util=0;
     for(int a=0;a<2;a++){
         string nxt=h+ACTIONS[a];
-        if(player==0) util[a]=-cfr(cards,nxt,p0*strat[a],p1);
-        else util[a]=-cfr(cards,nxt,p0,p1*strat[a]);
+        if(player==0) util[a]=-cfr(cards,nxt,p0*strat[a],p1,upd);
+        else util[a]=-cfr(cards,nxt,p0,p1*strat[a],upd);
         node_util+=strat[a]*util[a];
     }
 
-    for(int a=0;a<2;a++){
-        node.regret_sum[a]+=opp*(util[a]-node_util);
+    if(updating){
+        for(int a=0;a<2;a++){
+            node.delta[a]+=opp*(util[a]-node_util);
+        }
     }
     return node_util;
+}
+
+void apply_regrets(){
+    for(auto &x:nodes){
+        for(int a=0;a<2;a++){
+            double r=x.second.delta[a];
+            if(mode==2) r=r*T;
+            x.second.regret_sum[a]+=r;
+            if(mode==1&&x.second.regret_sum[a]<0) x.second.regret_sum[a]=0;
+            x.second.delta[a]=0;
+        }
+    }
+}
+
+void discount(){
+    double pos=pow(T,1.5)/(pow(T,1.5)+1);
+    double neg=0.5;
+    double st=pow((double)T/(T+1),2);
+    for(auto &x:nodes){
+        for(int a=0;a<2;a++){
+            if(x.second.regret_sum[a]>0) x.second.regret_sum[a]*=pos;
+            else x.second.regret_sum[a]*=neg;
+            x.second.strategy_sum[a]*=st;
+        }
+    }
 }
 
 double ev(vector<int> &cards,string h){
@@ -293,8 +328,15 @@ double exploitability(){
 int main(int argc,char **argv){
     int iters=100000;
     bool play_mode=false;
-    if(argc>1&&string(argv[1])=="play") play_mode=true;
+    vector<string> names={"vanilla","cfrplus","linear","dcfr"};
+    for(int i=1;i<argc;i++){
+        if(string(argv[i])=="play") play_mode=true;
+        for(int m=0;m<4;m++){
+            if(string(argv[i])==names[m]) mode=m;
+        }
+    }
     cout<<fixed<<setprecision(4);
+    cout<<"mode: "<<names[mode]<<"\n";
     if(play_mode) cout<<"Training the bot ("<<iters<<" iterations)...\n";
 
     ofstream csv;
@@ -302,12 +344,23 @@ int main(int argc,char **argv){
         uniform=true;
         cout<<"uniform random exploitability "<<exploitability()<<"\n\n";
         uniform=false;
-        csv.open("results/csv/kuhn_n.csv");
+        csv.open("results/csv/kuhn_n_"+names[mode]+".csv");
         csv<<"iter,exploitability\n";
     }
 
     for(int it=1;it<=iters;it++){
-        for(auto &d:deals) cfr(d,"",1,1);
+        T=it;
+        if(mode==0){
+            for(auto &d:deals) cfr(d,"",1,1,-1);
+            apply_regrets();
+        }
+        else{
+            for(int p=0;p<2;p++){
+                for(auto &d:deals) cfr(d,"",1,1,p);
+                apply_regrets();
+            }
+        }
+        if(mode==3) discount();
         if(!play_mode){
             if(it<=10||(it<=100&&it%10==0)||(it<=1000&&it%100==0)||it%1000==0){
                 csv<<it<<","<<scientific<<exploitability()<<fixed<<"\n";
