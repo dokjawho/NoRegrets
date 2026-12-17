@@ -6,3 +6,8 @@ data/
 /rps
 /kuhn_cfr
 /kuhn_n
+
+videos/media/
+videos/out/
+__pycache__/
+videos/

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <chrono>
+#include <random>
 using namespace std;
 
 string RANKS="JQK";
@@ -232,12 +233,18 @@ vector<vector<int>> make_deals(){
 }
 vector<vector<int>> deals=make_deals();
 
+vector<double> avg_strat(string k,int n){
+    auto it=nodes.find(k);
+    if(it==nodes.end()||(int)it->second.strategy_sum.size()!=n) return vector<double>(n,1.0/n);
+    return it->second.get_average_strategy();
+}
+
 double ev(vector<int> &cards,string h){
     Info s=get_info(h);
     if(is_terminal(s)) return payoff0(cards,s);
     if(s.round_over&&s.round==0) return ev(cards,h+"/");
     string acts=legal(s);
-    vector<double> st=nodes.at(get_key(cards,h,s)).get_average_strategy();
+    vector<double> st=avg_strat(get_key(cards,h,s),acts.size());
     double v=0;
     for(int a=0;a<(int)acts.size();a++) v+=st[a]*ev(cards,h+acts[a]);
     return v;
@@ -253,7 +260,7 @@ bool uniform=false;
 
 vector<double> opp_strat(string k,int n){
     if(uniform) return vector<double>(n,1.0/n);
-    return nodes[k].get_average_strategy();
+    return avg_strat(k,n);
 }
 
 map<string,vector<vector<int>>> w_cards;
@@ -341,14 +348,51 @@ double exploitability(){
     return (best_response(0)+best_response(1))/2;
 }
 
+mt19937 rng(42);
+
+double mccfr(vector<int> &cards,string h,int trav){
+    Info s=get_info(h);
+    if(is_terminal(s)){
+        double u=payoff0(cards,s);
+        if(trav==0) return u;
+        return -u;
+    }
+    if(s.round_over&&s.round==0) return mccfr(cards,h+"/",trav);
+
+    string acts=legal(s);
+    int n=acts.size();
+    Node &node=nodes[get_key(cards,h,s)];
+    node.init(n);
+    vector<double> strat=node.get_strategy(0);
+
+    if(s.player==trav){
+        vector<double> util(n,0);
+        double node_util=0;
+        for(int a=0;a<n;a++){
+            util[a]=mccfr(cards,h+acts[a],trav);
+            node_util+=strat[a]*util[a];
+        }
+        for(int a=0;a<n;a++){
+            node.regret_sum[a]+=util[a]-node_util;
+        }
+        return node_util;
+    }
+
+    for(int a=0;a<n;a++) node.strategy_sum[a]+=strat[a];
+    discrete_distribution<int> d(strat.begin(),strat.end());
+    int a=d(rng);
+    return mccfr(cards,h+acts[a],trav);
+}
+
 int main(int argc,char **argv){
-    int iters=10000;
-    vector<string> names={"vanilla","cfrplus","linear","dcfr"};
+    vector<string> names={"vanilla","cfrplus","linear","dcfr","mccfr"};
     if(argc>1){
-        for(int i=0;i<4;i++){
+        for(int i=0;i<5;i++){
             if(string(argv[1])==names[i]) mode=i;
         }
     }
+    int iters=10000;
+    if(mode==4) iters=2000000;
     if(argc>2) iters=stoi(argv[2]);
     cout<<fixed<<setprecision(4);
     cout<<"mode: "<<names[mode]<<"   iterations: "<<iters<<"\n";
@@ -360,12 +404,21 @@ int main(int argc,char **argv){
     ofstream csv("results/csv/leduc_"+names[mode]+".csv");
     csv<<"iter,exploitability,seconds\n";
 
-    auto start=chrono::steady_clock::now();
+    double train_sec=0;
+    double next_log=1;
+    long long next_print=1;
+    uniform_int_distribution<int> pick(0,deals.size()-1);
     for(int it=1;it<=iters;it++){
+        auto t0=chrono::steady_clock::now();
         T=it;
         if(mode==0){
             for(auto &d:deals) cfr(d,"",1,1,-1);
             apply_regrets();
+        }
+        else if(mode==4){
+            for(int p=0;p<2;p++){
+                mccfr(deals[pick(rng)],"",p);
+            }
         }
         else{
             for(int p=0;p<2;p++){
@@ -374,12 +427,16 @@ int main(int argc,char **argv){
             }
         }
         if(mode==3) discount();
-        if(it<=10||(it<=100&&it%10==0)||(it<=1000&&it%100==0)||it%1000==0){
-            double sec=chrono::duration<double>(chrono::steady_clock::now()-start).count();
-            csv<<it<<","<<scientific<<exploitability()<<fixed<<","<<sec<<"\n";
-        }
-        if(it==1||it==10||it==100||it==1000||it%2000==0){
-            cout<<"iter "<<setw(6)<<it<<"   P1 value "<<game_value()<<"   exploitability "<<scientific<<exploitability()<<fixed<<"\n";
+        train_sec+=chrono::duration<double>(chrono::steady_clock::now()-t0).count();
+
+        if(it>=next_log||it==iters){
+            double e=exploitability();
+            csv<<it<<","<<scientific<<e<<fixed<<","<<train_sec<<"\n";
+            next_log=max(next_log+1,next_log*1.2);
+            if(it>=next_print||it==iters){
+                while(next_print<=it) next_print*=10;
+                cout<<"iter "<<setw(8)<<it<<"   train time "<<setw(7)<<train_sec<<"s   P1 value "<<game_value()<<"   exploitability "<<scientific<<e<<fixed<<"\n";
+            }
         }
     }
 
