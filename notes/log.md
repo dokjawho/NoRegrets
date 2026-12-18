@@ -23,3 +23,10 @@ then put it on 13 rank leduc too (deals sampled by their 8/4 weights so its stil
 lesson: sampling only wins when walking the full tree is impossible. leduc is tiny so full tree methods win. no limit hold'em is where full tree is impossible, thats where mccfr is the only option.
 also changed the leduc logging to count only training time (not the time spent computing exploitability) and added --time to the plot script so i can compare algos by seconds not iterations, which is the fair way since one mccfr iteration is way cheaper than one cfr iteration.
 next: phase 3, a 7 card hand evaluator and a real no limit engine. the actual poker part finally.
+
+day 7 (dec 18)
+finally the real poker part started. first thing you need is something that tells who has the better hand at showdown so wrote a 7 card hand evaluator, you give it your 2 cards and the board and it gives one number back and bigger number wins thats it. the category (pair, flush etc) goes in the top bits and kickers below so comparing is just a > b, felt dumb when i got that its literally like comparing dates. it doesnt even try all 21 ways of picking 5 out of 7 it just checks from straight flush down to high card and the first thing that matches is your hand, Damnation smart.
+to check if its not lying i ran it on every single 7 card hand that exists which is 133 million hands (not 52^7 i asked that too lol) and every category count matched the known numbers first try, which never happens with me so i was low key scared something is wrong somewhere.
+then equity which is basically how often your hand wins if the rest of the cards get dealt, AA vs KK came 81% like every poker guy says, and it matched exactly with some python poker library someone else made so i guess im good.
+numbers for the nerds: all 133,784,560 hands checked in under 2 sec (~70M hands/s), AA vs KK 81.06%, AK vs QQ 42.66%, 72o vs AA 12.40% (72o still wins 1 in 8 lol).
+next is the actual no limit engine with blinds raises all ins side pots and all the annoying rules, pray for me.
