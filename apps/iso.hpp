@@ -118,10 +118,15 @@ struct Iso{
         offset[holes.size()]=total;
     }
 
-    long long index(uint64_t hole,uint64_t board){
+    pair<int,long long> locate(uint64_t hole,uint64_t board){
         pair<uint64_t,uint64_t> cf=canon(hole,board);
         int c=lower_bound(holes.begin(),holes.end(),cf.first)-holes.begin();
         long long pos=lower_bound(boards[c].begin(),boards[c].end(),cf.second)-boards[c].begin();
-        return offset[c]+pos;
+        return {c,pos};
+    }
+
+    long long index(uint64_t hole,uint64_t board){
+        pair<int,long long> l=locate(hole,board);
+        return offset[l.first]+l.second;
     }
 };
